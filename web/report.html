@@ -1,35 +1,103 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" /><meta name="viewport" content="width=device-width" />
-  <title>Statement {id}</title
-  ><link rel="icon" href="/icon.svg" /><link rel="stylesheet" href="/style.css" />
-  <main>
-    <h1>Incident statement {id}</h1>
-    <p>
-      Speaker: <b>{speaker}</b><br />Checked by: <b>{reviewer}</b>{login}<br />Sealed:
-      {time}
-    </p>
-    {demo}{state}
-    <section>
-      <h2>Statement</h2>
-      <audio controls src="/audio/{id}"></audio>{notices}
-      <p class="text" dir="auto">{text}</p>
-    </section>
-    {photos}
-    <section>
-      <h2>Draft for the ICAM investigation</h2>
-      <p class="soft">
-        The speaker's own sentences, sorted by keywords. Not a finding.
-      </p>
-      {groups}
-    </section>
-    <section>
-      <h2>Corrections to the machine text</h2>
-      <p dir="auto">{diff}</p>
-      <p class="soft">
-        Model: {model}. Recording: {seconds} s.
-      </p>
-    </section>
-    <p class="hash">Seal: {hash}</p>
-  </main>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="color-scheme" content="light" />
+    <title>Statement {id}</title>
+    <link rel="icon" href="../icon.svg" />
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <!-- The same navigation as the tablet page, so a sealed statement is read
+           in the same place and the same way as it was taken. -->
+      <nav class="sidebar" aria-label="Pages">
+        <div class="brand">
+          <span class="logo"><img src="../icon.svg" alt="" /></span>
+          <span>Voice Note</span>
+        </div>
+        <a class="nav" href="../">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 8v8M8 12h8" />
+          </svg>
+          New statement
+        </a>
+        <a class="nav" aria-current="page" href="../#sealed">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <rect x="5" y="11" width="14" height="9" rx="2" />
+            <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+          </svg>
+          Sealed
+        </a>
+        <a class="nav" href="../search">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="M16.5 16.5 21 21" />
+          </svg>
+          Search
+        </a>
+      </nav>
+
+      <div class="content">
+        <!-- Kept on screen: a statement is long, and on site you never scroll
+             back up to find out where you are or how to get out. -->
+        <header class="topbar">
+          <div class="bar">
+            <a class="button plain" href="../#sealed">All sealed statements</a>
+          </div>
+        </header>
+
+        <main>
+          <h1>Incident statement {id}</h1>
+          <p>
+            Speaker: <b>{speaker}</b><br />Checked by: <b>{reviewer}</b>{login}<br />Sealed:
+            {time}
+          </p>
+          {demo}{state}
+          <section>
+            <h2>Statement</h2>
+            <audio controls src="../audio/{id}"></audio>{notices}
+            <p class="text" dir="auto">{text}</p>
+          </section>
+          {photos}
+          <section>
+            <h2>Draft for the ICAM investigation</h2>
+            <p class="soft">
+              The speaker's own sentences, sorted by keywords. Not a finding.
+            </p>
+            {groups}
+          </section>
+          <section>
+            <h2>Corrections to the machine text</h2>
+            <p dir="auto">{diff}</p>
+            <p class="soft">Model: {model}. Recording: {seconds} s.</p>
+          </section>
+          <p class="hash">Seal: {hash}</p>
+        </main>
+      </div>
+    </div>
+  </body>
 </html>

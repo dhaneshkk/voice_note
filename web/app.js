@@ -11,6 +11,10 @@ const writer = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =>
   b.toString(16).padStart(2, "0"),
 ).join("");
 let wav, wavSent, url, id, recorder, timer, checking;
+// Which way of adding a photo is open, if any: "cam", "picking" or null.
+let path = null;
+// Set just before a reload we asked for, to tell it apart from a mis-tap.
+let leaving = false;
 const fail = (m) => {
   // An open photo covers the page
   const e = $($("editor").open ? "err2" : "err");
@@ -41,6 +45,100 @@ function el(t, c, s) {
   if (s !== undefined) e.textContent = s;
   return e;
 }
+const ICONS = {
+  cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.1a2 2 0 0 0 1.7-.9l.5-.8A1.5 1.5 0 0 1 10.1 3h3.8a1.5 1.5 0 0 1 1.3.7l.5.8a2 2 0 0 0 1.7.9h1.1A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.6"/></svg>',
+  album: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="10" r="1.8"/><path d="M4 17l4.5-4.2a1.5 1.5 0 0 1 2 0L15 17"/><path d="M14 14.5l1.6-1.4a1.5 1.5 0 0 1 2 0L21 16"/></svg>',
+};
+
+function question(title, text, answers, { stack = false } = {}) {
+  const box = $("ask");
+  const row = $("ask_actions");
+  $("ask_title").textContent = title;
+  $("ask_text").textContent = text;
+  row.classList.toggle("stack", stack);
+  row.replaceChildren();
+  let buttons;
+  const picked = new Promise((resolve) => {
+    let answered = false;
+    const finish = (key) => {
+      if (answered) return;
+      answered = true;
+      for (const b of buttons) b.onclick = null;
+      box.oncancel = box.onclose = null;
+      if (box.open) box.close();
+      resolve(key);
+    };
+    // Esc closes a dialog on its own: catch it and count it as "nothing".
+    box.oncancel = (event) => {
+      event.preventDefault();
+      finish(null);
+    };
+    box.onclose = () => finish(null);
+    buttons = answers.map((answer) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      if (stack && (answer.icon || answer.hint)) {
+        b.className = "choice" + (answer.kind ? " " + answer.kind : "");
+        const icon = document.createElement("span");
+        icon.className = "choice-icon";
+        icon.innerHTML = ICONS[answer.icon] || "";
+        const words = document.createElement("span");
+        words.className = "choice-text";
+        const name = document.createElement("b");
+        name.textContent = answer.label;
+        words.append(name);
+        if (answer.hint) {
+          const hint = document.createElement("small");
+          hint.textContent = answer.hint;
+          words.append(hint);
+        }
+        b.append(icon, words);
+      } else {
+        b.textContent = answer.label;
+        b.className = answer.kind || "plain";
+      }
+      b.onclick = () => finish(answer.key);
+      return b;
+    });
+    row.append(...buttons);
+  });
+  box.showModal();
+  // The answer marked `focus` takes the focus, or else the first one: the safe
+  // one, unless the question says otherwise.
+  const wanted = answers.findIndex((a) => a.focus);
+  (buttons[wanted < 0 ? 0 : wanted] || buttons[0])?.focus();
+  return picked;
+}
+
+async function ask(
+  text,
+  { title = "Are you sure?", ok = "OK", cancel = "Cancel", danger = false } = {},
+) {
+  const answer = await question(title, text, [
+    { key: "no", label: cancel, kind: "plain", focus: true },
+    { key: "yes", label: ok, kind: danger ? "rec" : "" },
+  ]);
+  return answer === "yes";
+}
+
+// 1 = photos, 2 = record, 3 = correct, 4 = seal, 5 = done. Earlier steps get ticked.
+const STEP_NAMES = ["Photos", "Record", "Correct", "Seal"];
+function setStep(n) {
+  for (const i of [1, 2, 3, 4]) {
+    const box = $("step" + i);
+    box.classList.toggle("done", i < n);
+    if (i === n) box.setAttribute("aria-current", "step");
+    else box.removeAttribute("aria-current");
+    // The tick replaces the number, and the number was all a screen reader had
+    // to say where you are in the four steps.
+    box.setAttribute(
+      "aria-label",
+      `Step ${i} of 4, ${STEP_NAMES[i - 1]}${i < n ? ", done" : ""}`,
+    );
+    $("step" + i + "n").textContent = i < n ? "\u2713" : String(i);
+  }
+}
+
 const canRecord = !!(navigator.mediaDevices && window.MediaRecorder);
 $("nomic").hidden = canRecord;
 function consented(from) {
@@ -49,6 +147,7 @@ function consented(from) {
   if (id) changed();
   $("rec").disabled = $("nrec").disabled = !yes || !canRecord;
   $("pick").disabled = !yes;
+  $("needconsent").hidden = yes;
 }
 for (const i of ["consent", "consent2"]) $(i).onchange = () => consented(i);
 async function toWav(blob) {
@@ -231,6 +330,7 @@ function flush() {
 }
 function save() {
   dirty = true;
+  syncClear();
   clearTimeout(tries);
   tries = setTimeout(() => flush().catch(() => {}), 700);
 }
@@ -249,7 +349,9 @@ $("again").onclick = () => {
 function showText(r) {
   $("notices").replaceChildren(...r.notices.map((n) => el("p", "note", n)));
   $("s1").hidden = true;
-  $("s2").hidden = $("s3").hidden = false;
+  $("s2").hidden = false;
+  $("s3").hidden = true; // the seal waits for the Next button
+  setStep(3);
   $("s2").scrollIntoView();
   check();
 }
@@ -273,7 +375,148 @@ $("send").onclick = async () => {
     $("wait").hidden = true;
   }
 };
-// The box gets the files as the camera made them. Each photo has a number `n` that stays,
+// What is left of the statement being written, for the Clear button and for the
+// question before leaving the page.
+const inProgress = () => !stopped && !!(id || wav || recorder || photos.length);
+const syncClear = () => ($("clear").hidden = !inProgress());
+const clock = (seconds) =>
+  Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+
+// The photo comes first: until there is one, the record step is not offered.
+// A recording that already exists counts too, so that a reload never hides
+// work that was already done.
+function showRecord() {
+  if (id || stopped) return;
+  const ready = photos.length > 0 || !!wav || !!recorder;
+  $("s1").hidden = !ready;
+  syncAdd();
+  setStep(ready ? 2 : 1);
+}
+
+// Giving a statement and reading old ones are different jobs, so they are
+// separate tabs. Switching never reloads, so a recording in progress is safe.
+function showTab(which) {
+  const reading = which === "sealed";
+  $("pane-new").hidden = reading;
+  $("pane-sealed").hidden = !reading;
+  $("progress").hidden = reading;
+  for (const [side, on] of [
+    ["tabnew", !reading],
+    ["tabsealed", reading],
+  ])
+    if (on) $(side).setAttribute("aria-current", "page");
+    else $(side).removeAttribute("aria-current");
+  if (reading) {
+    list();
+    window.scrollTo(0, 0);
+  }
+}
+$("tabnew").onclick = () => showTab("new");
+$("tabsealed").onclick = () => showTab("sealed");
+$("allsealed").onclick = () => showTab("sealed");
+
+// The summary of what is about to be sealed: the words, the photos with their
+// notes, and the recording. Built when the seal step is opened, so it is what
+// stands there at that moment and not what stood there before the corrections.
+function showSummary() {
+  const target = $("summary");
+  target.replaceChildren();
+  const block = (title, ...rest) => {
+    const d = el("div", "sum-block");
+    d.append(el("h3", "", title), ...rest);
+    return d;
+  };
+
+  const statement = el("p", "text", $("text").value.trim() || "(no text yet)");
+  statement.dir = "auto";
+  target.append(block("Statement", statement));
+
+  const list = el("ul", "sum-list");
+  photos.forEach((p, i) => {
+    const li = el("li");
+    li.append(el("b", "", "Photo " + (i + 1)));
+    // The picture itself, with its rectangles on it: a list of the notes does
+    // not say what is being signed.
+    const thumb = el("canvas", "sum-thumb");
+    thumb.width = p.small.width;
+    thumb.height = p.small.height;
+    thumb.getContext("2d").drawImage(p.small, 0, 0);
+    p.marks.forEach((m) => frame(thumb, m.box, m.n));
+    thumb.setAttribute("role", "img");
+    thumb.setAttribute("aria-label", "Photo " + (i + 1));
+    li.append(thumb);
+    if (p.marks.length)
+      for (const m of p.marks) li.append(el("p", "q", m.n + ". " + m.text));
+    else li.append(el("span", "soft", " no notes"));
+    list.append(li);
+  });
+  const notes = photos.reduce((n, p) => n + p.marks.length, 0);
+  target.append(
+    block(
+      `Photos (${photos.length}) and their notes (${notes})`,
+      list,
+      notes ? "" : el("p", "soft", "No photo has a note yet."),
+    ),
+  );
+
+  const audio = el("audio");
+  audio.controls = true;
+  audio.setAttribute("aria-label", "The recording that will be sealed");
+  if (url) audio.src = url;
+  const length = el("span", "soft", "");
+  audio.onloadedmetadata = () => {
+    if (isFinite(audio.duration))
+      length.textContent = " " + clock(Math.round(audio.duration));
+  };
+  target.append(block("Recording", audio, length));
+}
+
+// Next: the seal is the step after this one, and it comes on its own: the
+// photos and the text are in its summary, not stacked above it.
+$("toSeal").onclick = () => {
+  showSummary();
+  $("s0").hidden = true;
+  $("s2").hidden = true;
+  $("s3").hidden = false;
+  setStep(4);
+  window.scrollTo(0, 0);
+  $("speaker").focus({ preventScroll: true });
+};
+
+// Back to the words, to change something in the summary before signing it.
+$("backText").onclick = () => {
+  $("s3").hidden = true;
+  $("s0").hidden = false;
+  $("s2").hidden = false;
+  setStep(3);
+  $("s2").scrollIntoView({ block: "nearest" });
+};
+
+// Clicking out of the page — the Search link — asks here, in this page's own
+// words. The draft is on the box, so say that rather than threatening.
+for (const link of document.querySelectorAll("a[href]:not([target])"))
+  link.addEventListener("click", async (event) => {
+    // A click that opens another tab or window leaves nothing behind.
+    if (
+      event.button ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    if (leaving || !inProgress()) return;
+    event.preventDefault();
+    const go = await ask(
+      "It is kept on the box as a draft: come back and you pick up where you left off. It only leaves the box when you seal it.",
+      { title: "Leave this statement?", ok: "Leave", cancel: "Stay", danger: true },
+    );
+    if (!go) return;
+    leaving = true;
+    location.href = link.href;
+  });
+
+// The box gets the files as the camera made it. Each photo has a number `n` that stays,
 // and `marks`: a rectangle, the number `k` of its recording, and what was said about it
 const photos = [];
 let sealing = false;
@@ -298,8 +541,15 @@ function showPhotos() {
       b.setAttribute("aria-label", "Remove photo " + (i + 1));
       a.disabled = b.disabled = sealing;
       a.onclick = () => edit(p);
-      b.onclick = () => {
-        if (p.marks.length && !confirm("Remove this photo and its notes?"))
+      b.onclick = async () => {
+        const notes = p.marks.length;
+        if (
+          notes &&
+          !(await ask(
+            `Its ${notes === 1 ? "note" : `${notes} notes`} go with it, and a sealed statement can't be changed.`,
+            { title: "Remove this photo?", ok: "Remove", danger: true },
+          ))
+        )
           return;
         photos.splice(i, 1);
         changed();
@@ -311,7 +561,11 @@ function showPhotos() {
     }),
   );
   $("photos").hidden = !photos.length;
-  $("snap").disabled = $("choose").disabled = sealing || photos.length >= 10;
+  $("addphoto").disabled = sealing || photos.length >= 10;
+  $("needphoto").hidden = photos.length > 0;
+  showRecord();
+  syncAdd();
+  syncClear();
 }
 // A rectangle on a canvas, wide enough to see on any picture
 function frame(c, b, n) {
@@ -538,9 +792,151 @@ async function addPhotos(input) {
   input.value = "";
   showPhotos();
 }
-$("snap").onclick = () => $("camera").click();
-$("choose").onclick = () => $("album").click();
-for (const i of ["camera", "album"]) $(i).onchange = () => addPhotos($(i));
+// "Add a photo" asks which way first, then only that way is on screen: the
+// camera, or the photos already on the tablet. The other button is not shown
+// while one of them is open.
+let camstream;
+async function openCamera() {
+  fail("");
+  // Stop a stream that is already running, without closing the camera section:
+  // this is called to start one, and the panel is already on screen.
+  if (camstream) camstream.getTracks().forEach((t) => t.stop());
+  camstream = await navigator.mediaDevices.getUserMedia({
+    video: {
+      facingMode: { ideal: "environment" },
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+    },
+    audio: false,
+  });
+  $("camview").srcObject = camstream;
+  $("cam").hidden = false;
+  try {
+    await $("camview").play();
+  } catch (e) {
+    // Autoplay can be refused; the preview still shows the first frame.
+  }
+}
+function closeCamera() {
+  if (camstream) camstream.getTracks().forEach((t) => t.stop());
+  camstream = null;
+  $("camview").srcObject = null;
+  if (path === "cam") showPath(null);
+  $("cam").hidden = true;
+}
+
+function showPath(which) {
+  path = which;
+  $("cam").hidden = which !== "cam";
+  $("picking").hidden = which !== "picking";
+  syncAdd();
+}
+
+function syncAdd() {
+  $("photohint").hidden = !!path || photos.length > 0;
+  $("addrow").hidden = !!path || photos.length === 0;
+}
+
+async function askAddPhoto() {
+  const way = await question(
+    "Add a photo",
+    "Take a new one with the tablet, or pick one that is already on it.",
+    [
+      {
+        key: "cam",
+        label: "Take a photo",
+        hint: "Use this tablet's camera",
+        icon: "cam",
+        focus: true,
+      },
+      {
+        key: "album",
+        label: "Choose photos",
+        hint: "From the photos already on it",
+        icon: "album",
+        kind: "plain",
+      },
+      { key: null, label: "Cancel", kind: "link" },
+    ],
+    { stack: true },
+  );
+  if (way === "cam") await startCamera();
+  else if (way === "album") startAlbum();
+}
+
+async function startCamera() {
+  showPath("cam");
+  // No camera API, or it was refused: the file input still opens the camera app
+  // on most tablets, so fall back to it rather than doing nothing.
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showPath(null);
+    $("camera").click();
+    return;
+  }
+  try {
+    await openCamera();
+  } catch (e) {
+    closeCamera();
+    $("camera").click();
+  }
+}
+
+function startAlbum() {
+  showPath("picking");
+  $("album").click();
+}
+
+// A photo the camera just took, in the same shape as one chosen from the files.
+async function addBlobPhoto(blob) {
+  if (photos.length >= 10) {
+    fail("A statement can have 10 photos. The others were not added.");
+    return;
+  }
+  const n = free(photos.map((p) => p.n));
+  photos.push({ n, blob, small: await small(blob), marks: [], sent: false });
+  photos.sort((a, b) => a.n - b.n);
+  changed();
+  showPhotos();
+}
+
+$("addphoto").onclick = askAddPhoto;
+// While there is no photo the empty card is that same button, whole: tapped
+// anywhere, or reached with the keyboard.
+$("photohint").onclick = () => {
+  if (!$("addphoto").disabled) askAddPhoto();
+};
+$("photohint").onkeydown = (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  $("photohint").click();
+};
+$("pickfiles").onclick = () => $("album").click();
+$("pickoff").onclick = () => showPath(null);
+$("shoot").onclick = async () => {
+  const view = $("camview");
+  if (!view.videoWidth) {
+    fail("The camera is not ready yet. Try again in a moment.");
+    return;
+  }
+  const frame2 = document.createElement("canvas");
+  frame2.width = view.videoWidth;
+  frame2.height = view.videoHeight;
+  frame2.getContext("2d").drawImage(view, 0, 0, frame2.width, frame2.height);
+  const blob = await new Promise((resolve) =>
+    frame2.toBlob(resolve, "image/jpeg", 0.92),
+  );
+  closeCamera();
+  if (blob) await addBlobPhoto(blob);
+};
+$("camoff").onclick = closeCamera;
+for (const i of ["camera", "album"])
+  $(i).onchange = async () => {
+    const input = $(i);
+    await addPhotos(input);
+    showPath(null); // back to the button that asks, with the new photos on show
+  };
+// The picker closed without a photo (Esc, or Cancel in the system dialog).
+for (const i of ["camera", "album"]) $(i).oncancel = () => showPath(null);
 let until = 0;
 function hear(a, t) {
   a.currentTime = Math.max(0, t[0] / 1000 - 0.7);
@@ -670,22 +1066,33 @@ $("later").onclick = async () => {
     fail(e.message);
   }
 };
-async function remove(which) {
-  if (!confirm("Delete the photos, the recordings and the text?")) return false;
+// Deleting a statement that was not sealed: asked in the page, then gone from
+// the box. A statement that was already sealed is never touched.
+async function remove(which, title = "Delete this statement?", ok = "Delete") {
+  if (!which) return true; // nothing on the box yet
+  const yes = await ask(
+    "The photos, their notes, the recording and the text will be gone. A statement that is already sealed stays where it is.",
+    { title, ok, cancel: "Keep it", danger: true },
+  );
+  if (!yes) return false;
   try {
     await api("/api/drafts/" + which, { method: "DELETE", headers: H });
     return true;
   } catch (e) {
     fail(e.message);
+    return false;
   }
 }
-$("drop").onclick = async () => {
-  if (!(await remove(id))) return;
+// The top bar's Clear and the seal step's Delete do the same thing.
+async function discard(title, ok) {
+  if (!(await remove(id, title, ok))) return;
   stopped = true;
   dirty = false;
   history.replaceState(null, "", "/");
   location.reload();
-};
+}
+$("drop").onclick = () => discard();
+$("clear").onclick = () => discard("Clear this statement?", "Clear");
 $("logout").onclick = async () => {
   try {
     if (id && !stopped) await flush();
@@ -832,6 +1239,10 @@ async function list() {
   try {
     const r = await api("/api/statements"),
       s = $("state");
+    $("count").textContent = r.statements.length
+      ? String(r.statements.length)
+      : "";
+    $("count").hidden = !r.statements.length;
     s.className = r.problems.length
       ? "bad"
       : r.statements.length
@@ -892,6 +1303,10 @@ async function open() {
     fail(e.message);
   }
 }
+setStep(1);
+showTab("new");
+syncAdd();
+syncClear();
 setup();
 list();
 open();

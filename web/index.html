@@ -1,200 +1,408 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" /><meta name="viewport" content="width=device-width" />
-  <title>Incident statements</title
-  ><link rel="icon" href="/icon.svg" /><link rel="stylesheet" href="/style.css" />
-  <main>
-    <div id="me" class="row soft" hidden>
-      <span id="who"></span>
-      <span class="row"
-        ><a id="people" href="/people" hidden>People</a
-        ><button id="logout" class="plain">Log out</button></span
-      >
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Incident statements</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <!-- Taking a statement, reading old ones and searching are three
+           different jobs, so the navigation is down the left hand side. -->
+      <nav class="sidebar" aria-label="Pages">
+        <div class="brand">
+          <span class="logo"><img src="icon.svg" alt="" /></span>
+          <span>Voice Note</span>
+        </div>
+        <button id="tabnew" class="nav" aria-current="page">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 8v8M8 12h8" />
+          </svg>
+          New statement
+        </button>
+        <button id="tabsealed" class="nav">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <rect x="5" y="11" width="14" height="9" rx="2" />
+            <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+          </svg>
+          Sealed<span id="count" class="count" hidden></span>
+        </button>
+        <a class="nav" href="search">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="M16.5 16.5 21 21" />
+          </svg>
+          Search
+        </a>
+      </nav>
+
+      <div class="content">
+        <!-- Kept on screen: on site you never scroll back up to find out where
+             you are, or what just went wrong. -->
+        <header class="topbar">
+          <div class="bar">
+            <nav id="progress" aria-label="Progress">
+              <ol class="steps">
+                <li id="step1" class="step" aria-current="step">
+                  <b id="step1n">1</b>Photos
+                </li>
+                <li id="step2" class="step"><b id="step2n">2</b>Record</li>
+                <li id="step3" class="step"><b id="step3n">3</b>Correct</li>
+                <li id="step4" class="step"><b id="step4n">4</b>Seal</li>
+              </ol>
+            </nav>
+            <span id="me" class="row soft" hidden>
+              <span id="who"></span>
+              <a id="people" href="/people" hidden>People</a>
+              <button id="logout" class="plain">Log out</button>
+            </span>
+            <button id="clear" class="clear" hidden>Clear</button>
+          </div>
+          <div id="err" role="alert" aria-live="assertive" hidden></div>
+        </header>
+
+        <main>
+          <!-- Switching never reloads, so nothing in progress is lost. -->
+          <div id="pane-new">
+            <h1>Incident statements</h1>
+            <p class="soft">
+              Add a photo, record what happened, correct the text, then seal it.
+            </p>
+            <p id="demo" class="note" hidden>
+              Demo mode. The text is a fixed example, not what you say. Start
+              the server with a speech engine to use it for real.
+            </p>
+            <p id="restored" class="note" role="status" hidden></p>
+
+            <!-- Statements that were started and left: on the box, so any
+                 tablet with your login can finish them. -->
+            <section id="unfinished" hidden>
+              <h2>Unfinished statements</h2>
+              <p class="soft">
+                Only you can see these. They are deleted after
+                <span id="days"></span> days.
+              </p>
+              <ul id="drafts"></ul>
+            </section>
+
+            <p id="saved" class="soft" role="status" hidden></p>
+
+            <section id="s0">
+              <h2>Photos</h2>
+              <p class="soft">
+                Add the photo first. The voice note you record next belongs to
+                it, and the two are sealed together. You can mark a part of a
+                photo and say what it shows. Up to 10 photos.
+              </p>
+              <div id="photos" class="photos" hidden></div>
+              <!-- Shown until there is a photo: a place to put one, rather than
+                   a warning about the one that is missing. The whole card is the
+                   button that asks how. -->
+              <div
+                id="photohint"
+                class="empty empty-open"
+                role="button"
+                tabindex="0"
+                aria-label="No photos yet. Add a photo"
+              >
+                <span class="empty-icon" aria-hidden="true">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path
+                      d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.1a2 2 0 0 0 1.7-.9l.5-.8A1.5 1.5 0 0 1 10.1 3h3.8a1.5 1.5 0 0 1 1.3.7l.5.8a2 2 0 0 0 1.7.9h1.1A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"
+                    />
+                    <circle cx="12" cy="13" r="3.6" />
+                  </svg>
+                </span>
+                <p class="empty-title">No photos yet</p>
+                <p class="soft">
+                  Take a photo of what you saw, or choose one from the tablet.
+                  Add at least one to go on to recording.
+                </p>
+                <p class="empty-cta">Add a photo</p>
+              </div>
+              <div class="row" id="addrow" hidden>
+                <button id="addphoto">Add a photo</button>
+              </div>
+              <input
+                type="file"
+                id="camera"
+                accept="image/jpeg,image/png"
+                capture="environment"
+                hidden
+              />
+              <input
+                type="file"
+                id="album"
+                accept="image/jpeg,image/png"
+                multiple
+                hidden
+              />
+              <!-- One way of adding a photo at a time, chosen in the popup: the
+                   camera, or the photos already on the tablet. The button that
+                   was not chosen is not on screen while the other is open. -->
+              <div id="cam" class="camera" hidden>
+                <p class="lbl">Take a photo</p>
+                <video id="camview" playsinline muted></video>
+                <div class="row">
+                  <button id="shoot">Take the photo</button
+                  ><button id="camoff" class="plain">Cancel</button>
+                </div>
+              </div>
+              <div id="picking" class="camera" hidden>
+                <p class="lbl">Choose photos</p>
+                <p class="soft">
+                  Pick one or more from this tablet. A statement takes up to 10.
+                </p>
+                <div class="row">
+                  <button id="pickfiles">Choose photos</button
+                  ><button id="pickoff" class="plain">Cancel</button>
+                </div>
+              </div>
+            </section>
+
+            <dialog id="editor" aria-labelledby="edit_title">
+              <h2 id="edit_title">Mark the photo</h2>
+              <p class="soft">
+                Draw a rectangle around the part you want to talk about. Tap a
+                number below to change a note.
+              </p>
+              <div id="err2" role="alert" hidden></div>
+              <canvas
+                id="board"
+                aria-label="The photo. Drag on it to draw a rectangle around the part you want to talk about."
+              ></canvas>
+              <div id="chips" class="row"></div>
+              <div id="notebox" hidden>
+                <label class="tick"
+                  ><input type="checkbox" id="consent2" /><span
+                    >The speaker knows this is being recorded and agrees.</span
+                  ></label
+                >
+                <div class="row">
+                  <button id="nrec" class="rec" disabled>Record note</button
+                  ><span id="ntime" class="time" aria-live="off" hidden
+                    >0:00</span
+                  >
+                  <button id="nremove" class="plain">
+                    Remove this rectangle
+                  </button>
+                </div>
+                <p id="nwait" role="status" hidden>Transcribing.</p>
+                <div id="nready" hidden>
+                  <p class="lbl" id="nplay_lbl">Note</p>
+                  <audio
+                    id="nplay"
+                    controls
+                    aria-labelledby="nplay_lbl"
+                  ></audio>
+                  <label for="ntext"
+                    >Listen, and fix every word that is wrong</label
+                  ><textarea id="ntext" spellcheck="true" dir="auto"></textarea>
+                  <p id="nmarked"></p>
+                </div>
+              </div>
+              <div class="row">
+                <button id="whole" class="plain">Mark the whole photo</button
+                ><button id="close">Done</button>
+              </div>
+            </dialog>
+
+            <section id="s1" hidden>
+              <h2>Record</h2>
+              <label class="tick"
+                ><input type="checkbox" id="consent" /><span
+                  >The speaker knows this is being recorded and agrees.</span
+                ></label
+              >
+              <p id="needconsent" class="note">
+                Tick the box above first. Recording can't start until the
+                speaker agrees.
+              </p>
+              <div id="spoken" hidden>
+                <label for="model">Transcription</label
+                ><select id="model"></select>
+              </div>
+              <p class="soft">
+                Say when and where it happened, what you were doing, and what
+                you saw. Up to 5 minutes.
+              </p>
+              <div class="row">
+                <button id="rec" class="rec big" disabled>Start recording</button
+                ><span id="time" class="time" aria-live="off" hidden
+                  >0:00 / 5:00</span
+                >
+                <button id="pick" class="plain" disabled>Use an audio file</button
+                ><input type="file" id="file" accept="audio/*" hidden />
+              </div>
+              <p id="nomic" class="note" hidden>
+                The microphone only works over HTTPS or on this computer itself.
+                You can still use an audio file.
+              </p>
+              <div id="ready" hidden>
+                <p class="lbl" id="play1_lbl">Recording</p>
+                <audio
+                  id="play1"
+                  controls
+                  aria-labelledby="play1_lbl"
+                ></audio>
+                <div class="row">
+                  <button id="send">Transcribe</button
+                  ><button id="again" class="plain">Record again</button>
+                </div>
+              </div>
+              <p id="wait" role="status" hidden>
+                Transcribing. This can take a few minutes on slow hardware.
+              </p>
+            </section>
+
+            <section id="s2" hidden>
+              <h2>Correct the text</h2>
+              <p>Listen while you read. Fix every word that is wrong.</p>
+              <div id="notices"></div>
+              <audio
+                id="play2"
+                controls
+                aria-label="The recording of this statement"
+              ></audio>
+              <label for="text"
+                >Statement</label
+              ><textarea id="text" spellcheck="true" dir="auto"></textarea>
+              <h3>Check these words first</h3>
+              <p class="soft">
+                One wrong word here can change the meaning.
+                <mark class="negation">no / not</mark>
+                <mark class="number">numbers</mark>
+                <mark class="equipment">equipment</mark>
+                <mark class="place">places</mark>
+              </p>
+              <p id="tap" class="soft" hidden>
+                Tap a highlighted word to hear it.
+              </p>
+              <p id="marked" dir="auto"></p>
+              <h3>Draft for the ICAM investigation</h3>
+              <p class="soft">
+                The speaker's own sentences, sorted by keywords. The investigator
+                decides where they belong.
+              </p>
+              <div id="draft"></div>
+              <!-- The seal is the next step, and it is not on screen until you
+                   say you are done reading. -->
+              <div class="row">
+                <button id="toSeal">Next: sign and seal</button>
+              </div>
+            </section>
+
+            <section id="s3" hidden>
+              <h2>Sign and seal</h2>
+              <p class="soft">
+                This is the whole of what will be sealed: the text, the photos
+                and their notes, and the recording. Once it is sealed, nothing
+                in it can be changed.
+              </p>
+              <!-- What is about to be sealed, in the words and the notes as
+                   they stand now. Filled in when this step is opened. -->
+              <div id="summary" class="summary"></div>
+              <label for="speaker">Speaker</label
+              ><input type="text" id="speaker" autocomplete="off" />
+              <label for="reviewer">Checked by</label
+              ><input type="text" id="reviewer" autocomplete="off" />
+              <p id="mine" class="soft" hidden>
+                This is your login. If someone else checks the text, they must
+                log in.
+              </p>
+              <label class="tick"
+                ><input type="checkbox" id="checked" /><span
+                  >I compared the whole text and the photo notes with the
+                  recordings, including the highlighted words.</span
+                ></label
+              >
+              <p class="soft">After sealing, the text can't be edited.</p>
+              <p id="needphoto" class="note" hidden>
+                Add a photo before sealing: a statement needs one.
+              </p>
+              <div class="row">
+                <button id="seal" disabled>Seal statement</button
+                ><button id="backText" class="plain">Back to the text</button
+                ><button id="later" class="plain">Finish later</button
+                ><button id="drop" class="plain">Delete</button>
+              </div>
+            </section>
+
+            <section id="s4" hidden>
+              <h2>Statement sealed</h2>
+              <p class="good" id="done"></p>
+              <p class="hash" id="hash"></p>
+              <div class="row">
+                <a class="button" id="open" target="_blank" rel="noopener"
+                  >Open report</a
+                ><button id="allsealed" class="plain">Sealed statements</button
+                ><button id="next" class="plain">New statement</button>
+              </div>
+            </section>
+          </div>
+
+          <div id="pane-sealed" hidden>
+            <h1>Sealed statements</h1>
+            <p class="soft">Newest first. Tap a name to open the statement.</p>
+            <p id="find" hidden>
+              <a href="/search">Search statements and photos</a>
+            </p>
+            <p id="state"></p>
+            <p id="checked_at" class="soft"></p>
+            <p id="backup" hidden></p>
+            <ul id="list"></ul>
+          </div>
+        </main>
+      </div>
     </div>
-    <h1>Incident statements</h1>
-    <p class="soft">
-      Take photos, record what happened, correct the text, then seal it.
-    </p>
-    <p id="demo" class="note" hidden>
-      Demo mode. The text is a fixed example, not what you say. Start the server
-      with a speech engine to use it for real.
-    </p>
-    <div id="err" role="alert" hidden></div>
 
-    <section id="unfinished" hidden>
-      <h2>Unfinished statements</h2>
-      <p class="soft">
-        Only you can see these. They are deleted after <span id="days"></span>
-        days.
-      </p>
-      <ul id="drafts"></ul>
-    </section>
-
-    <p id="saved" class="soft" role="status" hidden></p>
-
-    <section id="s0">
-      <h2>Photos</h2>
-      <p class="soft">
-        If you need photos, add them before you record. You can mark a part of a
-        photo and say what it shows. Up to 10 photos.
-      </p>
-      <div id="photos" class="photos" hidden></div>
-      <div class="row">
-        <button id="snap" class="plain">Take a photo</button
-        ><button id="choose" class="plain">Choose photos</button
-        ><input
-          type="file"
-          id="camera"
-          accept="image/jpeg,image/png"
-          capture="environment"
-          hidden
-        /><input
-          type="file"
-          id="album"
-          accept="image/jpeg,image/png"
-          multiple
-          hidden
-        />
-      </div>
-    </section>
-
-    <dialog id="editor" aria-labelledby="edit_title">
-      <h2 id="edit_title">Mark the photo</h2>
-      <p class="soft">
-        Draw a rectangle around the part you want to talk about. Tap a number
-        below to change a note.
-      </p>
-      <div id="err2" role="alert" hidden></div>
-      <canvas id="board"></canvas>
-      <div id="chips" class="row"></div>
-      <div id="notebox" hidden>
-        <label class="tick"
-          ><input type="checkbox" id="consent2" /><span
-            >The speaker knows this is being recorded and agrees.</span
-          ></label
-        >
-        <div class="row">
-          <button id="nrec" class="rec" disabled>Record note</button
-          ><span id="ntime" class="time" aria-live="off" hidden>0:00</span>
-          <button id="nremove" class="plain">Remove this rectangle</button>
-        </div>
-        <p id="nwait" role="status" hidden>Transcribing.</p>
-        <div id="nready" hidden>
-          <label for="nplay">Note</label><audio id="nplay" controls></audio>
-          <label for="ntext">Listen, and fix every word that is wrong</label
-          ><textarea id="ntext" spellcheck="true"></textarea>
-          <p id="nmarked"></p>
-        </div>
-      </div>
-      <div class="row">
-        <button id="whole" class="plain">Mark the whole photo</button
-        ><button id="close">Done</button>
-      </div>
+    <!-- One question at a time, in this page's own words. The browser's box
+         brings its own chrome and none of the page around it, and on a tablet
+         it lands in the middle of the screen looking like an error. -->
+    <dialog
+      id="ask"
+      class="ask"
+      aria-labelledby="ask_title"
+      aria-describedby="ask_text"
+    >
+      <h2 id="ask_title"></h2>
+      <p id="ask_text" class="soft"></p>
+      <!-- Filled in from the code: a yes-or-no question has two answers, and a
+           choice has as many as it needs. -->
+      <div class="row" id="ask_actions"></div>
     </dialog>
-
-    <section id="s1">
-      <h2>Record</h2>
-      <label class="tick"
-        ><input type="checkbox" id="consent" /><span
-          >The speaker knows this is being recorded and agrees.</span
-        ></label
-      >
-      <div id="spoken" hidden>
-        <label for="model">Transcription</label
-        ><select id="model"></select>
-      </div>
-      <p class="soft">
-        Say when and where it happened, what you were doing, and what you saw.
-        Up to 5 minutes.
-      </p>
-      <div class="row">
-        <button id="rec" class="rec" disabled>Start recording</button
-        ><span id="time" class="time" aria-live="off" hidden>0:00</span>
-        <button id="pick" class="plain" disabled>Use an audio file</button
-        ><input type="file" id="file" accept="audio/*" hidden />
-      </div>
-      <p id="nomic" class="note" hidden>
-        The microphone only works over HTTPS or on this computer itself. You can
-        still use an audio file.
-      </p>
-      <div id="ready" hidden>
-        <label for="play1">Recording</label><audio id="play1" controls></audio>
-        <div class="row">
-          <button id="send">Transcribe</button
-          ><button id="again" class="plain">Record again</button>
-        </div>
-      </div>
-      <p id="wait" role="status" hidden>
-        Transcribing. This can take a few minutes on slow hardware.
-      </p>
-    </section>
-
-    <section id="s2" hidden>
-      <h2>Correct the text</h2>
-      <p>Listen while you read. Fix every word that is wrong.</p>
-      <div id="notices"></div>
-      <audio id="play2" controls></audio> <label for="text">Statement</label
-      ><textarea id="text" spellcheck="true" dir="auto"></textarea>
-      <h3>Check these words first</h3>
-      <p class="soft">
-        One wrong word here can change the meaning.
-        <mark class="negation">no / not</mark>
-        <mark class="number">numbers</mark>
-        <mark class="equipment">equipment</mark>
-        <mark class="place">places</mark>
-      </p>
-      <p id="tap" class="soft" hidden>Tap a highlighted word to hear it.</p>
-      <p id="marked" dir="auto"></p>
-      <h3>Draft for the ICAM investigation</h3>
-      <p class="soft">
-        The speaker's own sentences, sorted by keywords. The investigator
-        decides where they belong.
-      </p>
-      <div id="draft"></div>
-    </section>
-
-    <section id="s3" hidden>
-      <h2>Sign and seal</h2>
-      <label for="speaker">Speaker</label
-      ><input type="text" id="speaker" autocomplete="off" />
-      <label for="reviewer">Checked by</label
-      ><input type="text" id="reviewer" autocomplete="off" />
-      <p id="mine" class="soft" hidden>
-        This is your login. If someone else checks the text, they must log in.
-      </p>
-      <label class="tick"
-        ><input type="checkbox" id="checked" /><span
-          >I compared the whole text and the photo notes with the recordings,
-          including the highlighted words.</span
-        ></label
-      >
-      <p class="soft">After sealing, the text can't be edited.</p>
-      <div class="row">
-        <button id="seal" disabled>Seal statement</button
-        ><button id="later" class="plain">Finish later</button
-        ><button id="drop" class="plain">Delete</button>
-      </div>
-    </section>
-
-    <section id="s4" hidden>
-      <h2>Statement sealed</h2>
-      <p class="good" id="done"></p>
-      <p class="hash" id="hash"></p>
-      <div class="row">
-        <a class="button" id="open" target="_blank" rel="noopener"
-          >Open report</a
-        ><button id="next" class="plain">New statement</button>
-      </div>
-    </section>
-
-    <section>
-      <h2>Sealed statements</h2>
-      <p id="find" hidden><a href="/search">Search statements and photos</a></p>
-      <p id="state"></p>
-      <p id="checked_at" class="soft"></p>
-      <p id="backup" hidden></p>
-      <ul id="list"></ul>
-    </section>
-  </main>
-  <script src="/app.js"></script>
+    <script src="app.js"></script>
+  </body>
 </html>

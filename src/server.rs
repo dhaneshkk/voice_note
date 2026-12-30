@@ -953,18 +953,39 @@ async fn report(
         } else {
             String::new()
         };
-        let groups: String = r
+        // The ICAM draft sorts the speaker's own words by keyword. When no keyword
+        // matched at all, say that once: four "Nothing suggested" headings read
+        // like a placeholder rather than like the reason.
+        let named: Vec<_> = r
             .icam_draft
             .iter()
-            .map(|g| {
+            .filter(|g| g.name != "Not grouped")
+            .collect();
+        let mut groups = String::new();
+        if named.iter().any(|g| !g.sentences.is_empty()) {
+            for g in &named {
                 let body = if g.sentences.is_empty() {
                     p("none", "Nothing suggested")
                 } else {
                     g.sentences.iter().map(|s| p("q", s)).collect()
                 };
-                format!("<h3>{}</h3>{body}", escape(&g.name))
-            })
-            .collect();
+                groups.push_str(&format!("<h3>{}</h3>{body}", escape(&g.name)));
+            }
+        } else {
+            groups.push_str(&p(
+                "none",
+                "None of the ICAM words were found in this statement, so nothing was \
+                 sorted. The investigator decides where it belongs.",
+            ));
+        }
+        if let Some(rest) = r.icam_draft.iter().find(|g| g.name == "Not grouped")
+            && !rest.sentences.is_empty()
+        {
+            groups.push_str(&format!("<h3>{}</h3>", escape(&rest.name)));
+            for s in &rest.sentences {
+                groups.push_str(&p("q", s));
+            }
+        }
         let photos: String = entry
             .photos()
             .into_iter()

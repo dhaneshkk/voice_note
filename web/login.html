@@ -1,44 +1,70 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" /><meta name="viewport" content="width=device-width" />
-  <title>Incident statements</title
-  ><link rel="icon" href="/icon.svg" /><link rel="stylesheet" href="/style.css" />
-  <main>
-    <h1>Incident statements</h1>
-    <form id="f" data-to="/login">
-      <label for="login">Login</label
-      ><input
-        type="text"
-        id="login"
-        autocomplete="username"
-        autocapitalize="none"
-        spellcheck="false"
-        required
-      />
-      <label for="password">Password</label
-      ><input
-        type="password"
-        id="password"
-        autocomplete="current-password"
-        required
-      />
-      <label class="tick"
-        ><input type="checkbox" id="change" /><span
-          >Change my password</span
-        ></label
-      >
-      <div id="new" hidden>
-        <label for="new_password">New password, at least 10 characters</label
-        ><input type="password" id="new_password" autocomplete="new-password" />
-        <label for="repeat">New password again</label
-        ><input type="password" id="repeat" autocomplete="new-password" />
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="color-scheme" content="light" />
+    <title>Incident statements</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- The shell without the navigation: until the login is entered, every
+         link in it would only come back to this page. -->
+    <div class="shell">
+      <nav class="sidebar" aria-label="Pages">
+        <div class="brand">
+          <span class="logo"><img src="icon.svg" alt="" /></span>
+          <span>Voice Note</span>
+        </div>
+      </nav>
+      <div class="content">
+        <main>
+          <h1>Incident statements</h1>
+          <section>
+            <form id="f" data-to="/login">
+              <label for="login">Login</label
+              ><input
+                type="text"
+                id="login"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+                required
+              />
+              <label for="password">Password</label
+              ><input
+                type="password"
+                id="password"
+                autocomplete="current-password"
+                required
+              />
+              <label class="tick"
+                ><input type="checkbox" id="change" /><span
+                  >Change my password</span
+                ></label
+              >
+              <div id="new" hidden>
+                <label for="new_password"
+                  >New password, at least 10 characters</label
+                ><input
+                  type="password"
+                  id="new_password"
+                  autocomplete="new-password"
+                />
+                <label for="repeat">New password again</label
+                ><input type="password" id="repeat" autocomplete="new-password" />
+              </div>
+              <p id="m" class="bad" role="alert"></p>
+              <button>Log in</button>
+            </form>
+            <p class="soft">
+              Forgot it, or no login yet? Ask the manager on your site.
+            </p>
+          </section>
+        </main>
       </div>
-      <p id="m" class="bad" role="alert"></p>
-      <button>Log in</button>
-    </form>
-    <p class="soft">
-      Forgot it, or no login yet? Ask the manager on your site.
-    </p>
-  </main>
-  <script src="/login.js"></script>
+    </div>
+    <script src="login.js"></script>
+  </body>
 </html>

@@ -146,6 +146,12 @@ fn answer(
     photo: Option<&[u8]>,
     since: Option<i64>,
 ) -> anyhow::Result<Results> {
+    // Not installed is said once, above the form. Running the question only to
+    // be told so where the answers would be puts the same sentence on the page
+    // twice, and the second one reads like a failure.
+    if !app.search.installed() {
+        return Ok(Results::default());
+    }
     let photo = photo.map(|p| BASE64_STANDARD.encode(p));
     let found = app.search.find(text, photo, since)?;
     let (texts, photos) = cards(app, &found);
@@ -253,66 +259,96 @@ async fn whole_page(
                 <link rel="stylesheet" href="/style.css">
             </head>
             <body>
-                <main>
-                    <p><a href="/">"Incident statements"</a></p>
-                    <h1>"Search statements"</h1>
-                    if !installed {
-                        <p class="note">
-                            "Search is not installed on this box. The person who runs it can add it with: voice-note download search"
-                        </p>
-                    }
-                    <section>
-                        <form action="/search" method="get">
-                            <label for="q">"What happened?"</label>
-                            <input type="text" id="q" name="q" value=(q) autocomplete="off">
-                            <p class="soft">
-                                "Describe it in your own words, or enter a tag such as GD-207. It looks in the statements and in the photos."
-                            </p>
-                            <label for="since">"Sealed on or after (optional)"</label>
-                            <input type="date" id="since" name="since" value=(since)>
-                            <p></p>
-                            <button>"Search"</button>
-                        </form>
-                    </section>
-                    <section>
-                        <form action="/search/photo" method="post" enctype="multipart/form-data">
-                            <label for="photo">"Or find photos that look like yours"</label>
-                            <input type="file" id="photo" name="photo" accept="image/jpeg,image/png" required="">
-                            <p></p>
-                            <button class="plain">"Search with this photo"</button>
-                        </form>
-                    </section>
-                    if waiting > 0 {
-                        <p class="note">
-                            (waiting) " statements are still being added to the search. Try again in a while."
-                        </p>
-                    }
-                    if let Some(problem) = &results.problem {
-                        <p class="bad" role="alert">(problem)</p>
-                    }
-                    if !results.title.is_empty() {
-                        <h2>(results.title)</h2>
-                        if nothing {
-                            <p>"Nothing was found."</p>
-                        } else {
-                            <p class="soft">
-                                "Closest first. Some may not fit: listen and look before you use them."
-                            </p>
-                        }
-                    }
-                    if !results.texts.is_empty() {
-                        <h3>"Statements"</h3>
-                        for c in results.texts {
-                            result(card: c)
-                        }
-                    }
-                    if !results.photos.is_empty() {
-                        <h3>"Photos"</h3>
-                        for c in results.photos {
-                            result(card: c)
-                        }
-                    }
-                </main>
+                    <div class="shell">
+                        <nav class="sidebar" aria-label="Pages">
+                            <div class="brand">
+                                <span class="logo"><img src="/icon.svg" alt=""></span>
+                                <span>"Voice Note"</span>
+                            </div>
+                            <a class="nav" href="/">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="9"/>
+                                <path d="M12 8v8M8 12h8"/>
+                                </svg>
+                                "New statement"
+                            </a>
+                            <a class="nav" href="/#sealed">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                <rect x="5" y="11" width="14" height="9" rx="2"/>
+                                <path d="M8 11V8a4 4 0 0 1 8 0v3"/>
+                                </svg>
+                                "Sealed"
+                            </a>
+                            <a class="nav" aria-current="page" href="/search">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                <circle cx="11" cy="11" r="7"/>
+                                <path d="M16.5 16.5 21 21"/>
+                                </svg>
+                                "Search"
+                            </a>
+                        </nav>
+                        <div class="content">
+                            <main>
+                            <h1>"Search statements"</h1>
+                            if !installed {
+                                <p class="note">
+                                    "Search is not installed on this box. The person who runs it can add it with: voice-note download search"
+                                </p>
+                            }
+                            <section>
+                                <form action="/search" method="get">
+                                    <label for="q">"What happened?"</label>
+                                    <input type="text" id="q" name="q" value=(q) autocomplete="off">
+                                    <p class="soft">
+                                        "Describe it in your own words, or enter a tag such as GD-207. It looks in the statements and in the photos."
+                                    </p>
+                                    <label for="since">"Sealed on or after (optional)"</label>
+                                    <input type="date" id="since" name="since" value=(since)>
+                                    <p></p>
+                                    <button>"Search"</button>
+                                </form>
+                            </section>
+                            <section>
+                                <form action="/search/photo" method="post" enctype="multipart/form-data">
+                                    <label for="photo">"Or find photos that look like yours"</label>
+                                    <input type="file" id="photo" name="photo" accept="image/jpeg,image/png" required="">
+                                    <p></p>
+                                    <button class="plain">"Search with this photo"</button>
+                                </form>
+                            </section>
+                            if waiting > 0 {
+                                <p class="note">
+                                    (waiting) " statements are still being added to the search. Try again in a while."
+                                </p>
+                            }
+                            if let Some(problem) = &results.problem {
+                                <p class="bad" role="alert">(problem)</p>
+                            }
+                            if !results.title.is_empty() {
+                                <h2>(results.title)</h2>
+                                if nothing {
+                                    <p>"Nothing was found."</p>
+                                } else {
+                                    <p class="soft">
+                                        "Closest first. Some may not fit: listen and look before you use them."
+                                    </p>
+                                }
+                            }
+                            if !results.texts.is_empty() {
+                                <h3>"Statements"</h3>
+                                for c in results.texts {
+                                    result(card: c)
+                                }
+                            }
+                            if !results.photos.is_empty() {
+                                <h3>"Photos"</h3>
+                                for c in results.photos {
+                                    result(card: c)
+                                }
+                            }
+                            </main>
+                        </div>
+                    </div>
             </body>
         </html>
     })

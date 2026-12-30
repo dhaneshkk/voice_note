@@ -30,6 +30,14 @@ const ASK: &str = "Represent this sentence for searching relevant passages: ";
 /// questions about 15 statements it kept every right answer, and it rejected 8 of 12
 /// unrelated questions.
 const LEAST_SIMILAR: f32 = 0.57;
+/// A photo that the words fit scores about 0.12, and words about something else
+/// score about 0. With no floor at all, every search returned every photo there
+/// was in the box, because a nearest-first list always has a first.
+const LEAST_ALIKE_TEXT: f32 = 0.05;
+/// Two photos both say "a photo", so ones with nothing in common still score
+/// about 0.65 (measured: a solid block 0.69, random noise 0.65 against floor
+/// plans) while the same picture scores 1.0. Only near-duplicates pass.
+const LEAST_ALIKE_PHOTO: f32 = 0.8;
 const PHOTO_SIDE: usize = 224;
 const PHOTO_WORDS: usize = 64;
 
@@ -266,19 +274,26 @@ impl Index {
         if !text.is_empty() {
             found.texts = self.find_text(text, day.as_deref())?;
         }
-        let vector = match photo {
+        // The score means something different for a photo found by words than
+        // for a photo found by another photo: they are two scales, so they are
+        // two floors.
+        let (vector, least) = match photo {
             Some(data) => {
                 let data = BASE64_STANDARD.decode(data)?;
-                Some(self.look(&data).map_err(|e| {
+                let vector = self.look(&data).map_err(|e| {
                     eprintln!("Can't search with a photo: {e:#}");
                     UserError("This photo can't be read. Use a JPEG or PNG file.".into())
-                })?)
+                })?;
+                (Some(vector), LEAST_ALIKE_PHOTO)
             }
-            None if text.is_empty() => None,
-            None => Some(self.imagine(text)?),
+            None if text.is_empty() => (None, 0.0),
+            None => (Some(self.imagine(text)?), LEAST_ALIKE_TEXT),
         };
         if let Some(vector) = vector {
             for doc in search(&self.photos, &vector, day.as_deref(), 12)? {
+                if doc.get_score() < least {
+                    continue;
+                }
                 let (Some(id), Some(n)) =
                     (z(doc.get_string("statement"))?, z(doc.get_i64("start"))?)
                 else {
