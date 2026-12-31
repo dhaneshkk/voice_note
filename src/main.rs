@@ -6,6 +6,7 @@ mod engine;
 #[cfg(feature = "search")]
 mod index;
 mod ledger;
+mod live;
 mod models;
 mod notify;
 mod pages;
@@ -21,6 +22,7 @@ use anyhow::{Context, Result, bail};
 use backup::Backup;
 use clap::{Args, Parser, Subcommand};
 use engine::Engine;
+use live::Live;
 use models::Model;
 use people::People;
 use search::Search;
@@ -45,9 +47,9 @@ struct Cli {
 enum Command {
     /// Start the server
     Serve(Serve),
-    /// Download models: nano and accurate for speech, and search
+    /// Download models: nano and accurate for speech, tiny for the preview, and search
     Download {
-        #[arg(required = true, value_parser = ["nano", "accurate", "search"])]
+        #[arg(required = true, value_parser = ["nano", "accurate", "tiny", "search"])]
         names: Vec<String>,
         #[arg(long, default_value = "models", env = "VOICE_NOTE_MODELS")]
         models: PathBuf,
@@ -110,6 +112,16 @@ enum Command {
         models: PathBuf,
         #[arg(long)]
         folder: PathBuf,
+    },
+    /// The process of the preview, started by the server
+    #[command(hide = true)]
+    Live {
+        #[arg(long)]
+        models: PathBuf,
+        #[arg(long)]
+        model: String,
+        #[arg(long)]
+        threads: u16,
     },
     /// The speech engine's own process, started by the server
     #[command(hide = true)]
@@ -180,7 +192,7 @@ struct Serve {
 }
 
 fn known_model(id: &str) -> Result<&'static Model, String> {
-    models::find(id).ok_or_else(|| "use nano, accurate or demo".into())
+    models::find(id).ok_or_else(|| "use nano, accurate, tiny or demo".into())
 }
 
 fn positive(s: &str) -> Result<f64, String> {
@@ -202,6 +214,16 @@ impl SpeechArgs {
             );
         }
         Ok(())
+    }
+
+    /// The preview, if its model is there.
+    fn live(&self, idle: Option<Duration>) -> Option<Arc<Live>> {
+        let model = if self.model.id == models::DEMO.id {
+            self.model
+        } else {
+            models::find("tiny").filter(|m| cfg!(feature = "live") && m.installed(&self.models))?
+        };
+        Some(Live::new(self.models.clone(), model.id, self.threads, idle))
     }
 
     fn engine(&self) -> Arc<Engine> {
@@ -246,8 +268,7 @@ fn main() -> Result<()> {
         Command::Download { names, models } => {
             for name in &names {
                 if let Some(model) = models::find(name) {
-                    models::SPEECH_DETECTOR.download(&models)?;
-                    model.file.download(&models)?;
+                    model.download(&models)?;
                 } else {
                     for file in &models::SEARCH {
                         file.download(&models)?;
@@ -317,6 +338,11 @@ fn main() -> Result<()> {
             model,
             threads,
         } => worker::run(&models, &model, threads),
+        Command::Live {
+            models,
+            model,
+            threads,
+        } => live::run(&models, &model, threads),
     }
 }
 
@@ -377,15 +403,16 @@ fn serve(args: Serve) -> Result<()> {
              microphone without HTTPS, and statements must not cross the network in clear"
         );
     }
+    if !args.speech.model.statements {
+        bail!("the model tiny makes too many mistakes for statements. Use nano or accurate");
+    }
     args.speech.check()?;
     let idle = args.speech.idle_minutes;
+    let idle = (idle > 0).then(|| Duration::from_secs(idle * 60));
     let app = Arc::new(App::new(
-        Search::new(
-            args.speech.models.clone(),
-            &args.data.data,
-            (idle > 0).then(|| Duration::from_secs(idle * 60)),
-        ),
+        Search::new(args.speech.models.clone(), &args.data.data, idle),
         args.speech.engine(),
+        args.speech.live(idle),
         Store::open(&args.data.data)?,
         Flagger::new(args.terms.as_deref())?,
         args.speech.models.clone(),

@@ -19,12 +19,17 @@ pub struct Model {
     pub id: &'static str,
     pub label: &'static str,
     pub file: ModelFile,
+    /// Finds the parts of a recording that hold speech.
+    detector: ModelFile,
+    /// Good enough to write statements. If not, it only gives previews and answers
+    /// programs.
+    pub statements: bool,
 }
 
 /// The only language of this app.
 pub const LANGUAGE: &str = "en";
 
-pub const MODELS: [Model; 2] = [
+pub const MODELS: [Model; 3] = [
     Model {
         id: "nano",
         label: "Fast",
@@ -34,6 +39,8 @@ pub const MODELS: [Model; 2] = [
             sha256: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
             size: 527_797_280,
         },
+        detector: SPEECH_DETECTOR,
+        statements: true,
     },
     Model {
         id: "accurate",
@@ -44,6 +51,26 @@ pub const MODELS: [Model; 2] = [
             sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca",
             size: 2_352_361_856,
         },
+        detector: SPEECH_DETECTOR,
+        statements: true,
+    },
+    // Telegram's TinyASR. This file is for English, Russian and Ukrainian
+    Model {
+        id: "tiny",
+        label: "Preview",
+        file: ModelFile {
+            name: "tinyasr-en-ru-uk.tzf.gz",
+            url: "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/en-ru-uk.tzf.gz",
+            sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
+            size: 33_400_935,
+        },
+        detector: ModelFile {
+            name: "tinyasr-silero-vad.onnx.gz",
+            url: "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/silero_vad.onnx.gz",
+            sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+            size: 1_936_861,
+        },
+        statements: false,
     },
 ];
 
@@ -57,9 +84,11 @@ pub const DEMO: Model = Model {
         sha256: "",
         size: 0,
     },
+    detector: SPEECH_DETECTOR,
+    statements: true,
 };
 
-/// Finds the parts of a recording that hold speech. Every model needs it.
+/// For the models of the speech engine. `tiny` has its own.
 pub const SPEECH_DETECTOR: ModelFile = ModelFile {
     name: "silero-vad-v6.2-F32.gguf",
     url: "https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/97bbd75179f535e4708bccdf61e9278b8b60dfc7/silero-vad-v6.2-F32.gguf",
@@ -107,7 +136,7 @@ pub fn search_installed(folder: &Path) -> bool {
 }
 
 pub fn find(id: &str) -> Option<&'static Model> {
-    static ALL: [Model; 2] = MODELS;
+    static ALL: [Model; 3] = MODELS;
     static ONLY_DEMO: Model = DEMO;
     if id == DEMO.id {
         return Some(&ONLY_DEMO);
@@ -117,7 +146,18 @@ pub fn find(id: &str) -> Option<&'static Model> {
 
 impl Model {
     pub fn installed(&self, folder: &Path) -> bool {
-        self.id == DEMO.id || (self.file.ready(folder) && SPEECH_DETECTOR.ready(folder))
+        self.id == DEMO.id || (self.file.ready(folder) && self.detector.ready(folder))
+    }
+
+    pub fn download(&self, folder: &Path) -> Result<()> {
+        self.detector.download(folder)?;
+        self.file.download(folder)
+    }
+
+    /// The model file and its detector, to load them.
+    #[cfg(feature = "live")]
+    pub fn paths(&self, folder: &Path) -> [PathBuf; 2] {
+        [self.file.path(folder), self.detector.path(folder)]
     }
 }
 

@@ -33,7 +33,7 @@ jobs:
         with:
           path: models
           key: models-${{ hashFiles('src/models.rs') }}
-      - run: target/release/voice-note download nano search
+      - run: target/release/voice-note download nano tiny search
       - run: tests/speech.sh target/release/voice-note
       - run: tests/search.py target/release/voice-note
       - run: cargo test --locked --release index

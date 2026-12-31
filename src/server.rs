@@ -3,6 +3,7 @@
 use crate::audio::{MAX_SECONDS, RATE, UserError, check_wav, user};
 use crate::backup::Backup;
 use crate::engine::Engine;
+use crate::live::Live;
 use crate::models::{self, Model};
 use crate::people::{LoggedIn, People, Role, SHIFT_HOURS, Who, same};
 use crate::search::Search;
@@ -47,6 +48,8 @@ struct LastCheck {
 pub struct App {
     pub search: Search,
     pub engine: Arc<Engine>,
+    /// None if its model is not installed.
+    pub live: Option<Arc<Live>>,
     pub store: Store,
     pub flagger: Flagger,
     pub models: PathBuf,
@@ -116,6 +119,7 @@ impl App {
     pub fn new(
         search: Search,
         engine: Arc<Engine>,
+        live: Option<Arc<Live>>,
         store: Store,
         flagger: Flagger,
         models: PathBuf,
@@ -127,6 +131,7 @@ impl App {
         Self {
             search,
             engine,
+            live,
             store,
             flagger,
             models,
@@ -152,18 +157,27 @@ impl App {
         };
     }
 
-    /// The model chosen on the page or by an API client, or else the usual one.
-    fn choice(&self, id: Option<&str>) -> Result<&'static Model, UserError> {
+    /// The model with this name among `choices`, or else the usual one.
+    fn choice(
+        &self,
+        id: Option<&str>,
+        mut choices: impl Iterator<Item = &'static Model>,
+    ) -> Result<&'static Model, UserError> {
         match id {
             None => Ok(self.model),
-            Some(id) => match self.choices().find(|m| m.id == id) {
+            Some(id) => match choices.find(|m| m.id == id) {
                 Some(m) => Ok(m),
                 None => user("That model is not installed. Reload the page."),
             },
         }
     }
 
+    /// Models that may write statements.
     fn choices(&self) -> impl Iterator<Item = &'static Model> + '_ {
+        self.installed().filter(|m| m.statements)
+    }
+
+    fn installed(&self) -> impl Iterator<Item = &'static Model> + '_ {
         let all = models::MODELS.iter().filter_map(|m| models::find(m.id));
         let demo = (self.model.id == models::DEMO.id).then_some(self.model);
         let real = all.filter(move |m| demo.is_none() && m.installed(&self.models));
@@ -180,6 +194,11 @@ pub fn router(app: Arc<App>) -> Router {
             "/app.js",
             get(|| async { script(include_str!("../web/app.js")) }),
         )
+        .route(
+            "/live.js",
+            get(|| async { script(include_str!("../web/live.js")) }),
+        )
+        .route("/api/live/{key}", post(live))
         .route("/logout", post(logout))
         .route("/api/setup", get(setup))
         .route("/api/drafts", get(drafts).post(new_draft))
@@ -528,6 +547,7 @@ async fn health(State(app): Shared) -> Json<Value> {
     });
     Json(
         json!({ "ok": true, "speech_engine_failures": app.engine.failures(),
+        "preview_failures": app.live.as_ref().map_or(0, |l| l.failures()),
         "search_failures": app.search.failures(), "backup": backup }),
     )
 }
@@ -543,6 +563,7 @@ async fn setup(State(app): Shared, Extension(who): Extension<Who>) -> Json<Value
         json!({ "at": at, "problem": problem })
     });
     Json(json!({
+        "live": app.live.is_some(),
         "choices": choices, "chosen": app.model.id, "login": app.access.is_some(),
         "name": who.name, "role": who.role, "backup": backup,
     }))
@@ -720,7 +741,7 @@ async fn transcribe(
     Query(q): Query<Choice>,
 ) -> Result<Json<Value>, Fail> {
     blocking(move || {
-        let model = app.choice(q.choice.as_deref())?;
+        let model = app.choice(q.choice.as_deref(), app.choices())?;
         let path = app.store.recording(&id, &who.login, n)?;
         let hash = file_hash(&path).context("can't read a recording")?;
         let seconds = check_wav(&std::fs::read(&path).context("can't read a recording")?)?;
@@ -731,6 +752,34 @@ async fn transcribe(
         Ok(Json(json!({ "text": t.text, "notices": t.notices })))
     })
     .await
+}
+
+/// The words so far of a recording that still goes on. Nothing is kept.
+async fn live(
+    State(app): Shared,
+    Extension(who): Extension<Who>,
+    Path(key): Path<String>,
+    Query(q): Query<Piece>,
+    pcm: Bytes,
+) -> Result<Json<Value>, Fail> {
+    if key.len() > 40 || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        user("This is not a recording.")?;
+    }
+    let Some(live) = app.live.clone() else {
+        return Err(UserError("The preview is not installed.".into()).into());
+    };
+    blocking(move || {
+        // Nobody can add to the sound of someone else
+        let key = format!("{key} {}", who.login);
+        Ok(Json(json!({ "text": live.hear(key, q.at, q.last, &pcm)? })))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Piece {
+    at: usize,
+    last: bool,
 }
 
 async fn seal(
@@ -1152,7 +1201,7 @@ fn play(data: Vec<u8>, headers: &HeaderMap) -> Response {
 }
 
 async fn v1_models(State(app): Shared) -> Json<Value> {
-    let mut ids: Vec<&str> = app.choices().map(|m| m.id).collect();
+    let mut ids: Vec<&str> = app.installed().map(|m| m.id).collect();
     if app.search.installed() {
         ids.push("search");
     }
@@ -1222,7 +1271,7 @@ async fn chat(State(app): Shared, body: Bytes) -> Result<Json<Value>, ApiFail> {
     let name = request["model"].as_str().unwrap_or("").to_string();
     let answer = blocking(move || {
         let known = models::find(&name).map(|m| m.id);
-        let model = app.choice(known)?;
+        let model = app.choice(known, app.installed())?;
         let seconds = check_wav(&wav)?;
         let path = std::env::temp_dir().join(format!("voice-note-{}.wav", random_hex(8)));
         let done = std::fs::write(&path, &wav)

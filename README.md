@@ -30,6 +30,7 @@ git clone https://github.com/dhaneshkk/voice_note
 cd voice_note
 cargo build --release
 target/release/voice-note download nano    # 530 MB, once
+target/release/voice-note download tiny    # 35 MB, once, words while someone speaks (optional)
 target/release/voice-note download search  # 480 MB, once, to search (optional)
 target/release/voice-note serve
 ```
@@ -50,7 +51,7 @@ shows a fixed example text, not what you say.
 On Linux with systemd, from the repository, after the build above:
 
 ```sh
-sudo packaging/install.sh nano search    # or only nano, or nano accurate search
+sudo packaging/install.sh nano tiny search    # or only nano, or nano accurate tiny search
 ```
 
 It starts at boot and tablets can open `https://<address>:8443`. The installer prints an
@@ -76,10 +77,32 @@ voice-note benchmark clip.wav --models /var/lib/voice-note/models --threads 2
 | --- | --- | --- | --- |
 | `nano` | Cohere Transcribe 2 Nano | 0.5 GB | 0.9 GB |
 | `accurate` | Cohere Transcribe 2 | 2.4 GB | about 2.7 GB |
+| `tiny` | Telegram TinyASR, for the preview | 35 MB | 0.15 GB |
 
-The app is for English only. Both models are Apache 2.0. Downloads are pinned to a
-revision and checked with SHA-256. With both installed, the tablet offers the choice.
-Only one is in memory at a time.
+The app is for English only. All models are Apache 2.0. Downloads are pinned to a
+revision and checked with SHA-256. With `nano` and
+`accurate` installed, the tablet offers the choice. Only one of these is in memory at a time.
+
+### Preview
+
+With `tiny` installed, the page shows the words while someone speaks. It can be turned off on
+each tablet. **The preview is never saved and never becomes the statement**: that is always
+written by `nano` or `accurate`, from the whole recording. `tiny` can't be chosen for it.
+
+The reason is accuracy. Words wrong on 73 short clips of read English (LibriSpeech, 8 minutes),
+also with artificial noise added, and speed on 2 threads:
+
+| | Clean | Noise 10 dB below the voice | Noise as loud as the voice | Speed |
+| --- | --- | --- | --- | --- |
+| `nano` | 3.0% | 4.3% | 12.6% | 5 times real time |
+| `tiny` | 7.1% | 8.1% | 27.9% | 23 times real time |
+
+That is a small test and not the sound of an industrial site. Compare them on your own
+recordings with `voice-note benchmark clip.wav --model tiny`.
+
+Up to 3 tablets can have a preview at once. A piece of sound only counts if it starts where the
+one before ended: `proofs/preview.lean` proves, for a model of that rule, that the words never
+come from sound with a hole or a repeated part. TinyASR's source is in `vendor/tinyasr`.
 
 ## People
 
@@ -142,6 +165,7 @@ inside the same server.
 | The speech engine crashes | It runs in its own process. The server starts a new one and tries the recording again, once |
 | The engine hangs | It is stopped after 60 s plus 10 times the length of the recording. The rest of the server keeps working |
 | Memory runs out | The system ends the speech engine before anything else |
+| The preview crashes or hangs | It has its own process too. The page says that the preview stopped, and the recording goes on |
 | Search crashes or hangs | It also has its own process. Recording and sealing go on |
 | The server crashes or hangs | systemd starts it again, for ever. People stay logged in, and unfinished statements are still there |
 | Power is lost while sealing | A statement is sealed completely or not at all. The unfinished part is erased at the next start |
@@ -151,7 +175,7 @@ inside the same server.
 | Nobody speaks | Speech models invent text in silence. Only parts with speech reach the model, and the tablet says which parts were left out |
 
 The engine runs at low priority on 2 cores and frees its memory after 10 idle minutes.
-`/healthz` is for monitoring: `ok`, whether the backup works, and how often speech and search
+`/healthz` is for monitoring: `ok`, whether the backup works, and how often speech, the preview and search
 failed since the start.
 
 ## Evidence
@@ -235,12 +259,12 @@ From another machine, send the access code (`voice-note code`) as the API key. I
 
 ```sh
 cargo test --no-default-features    # fast: demo engine, crashes and hangs included
-tests/speech.sh                     # the real engine, needs the nano model
+tests/speech.sh                     # the real engine, needs the nano and tiny models
 tests/search.py                     # the real search, needs the search models
 ```
 
 Native code only runs in child processes: `src/worker.rs` for speech, looked after by
-`src/engine.rs`, and `src/index.rs` for search, looked after by `src/search.rs`. The
+`src/engine.rs`, `src/live.rs` for the preview, and `src/index.rs` for search, looked after by `src/search.rs`. The
 search page is in `src/pages.rs`. `src/store.rs` holds the evidence and the unfinished
 statements, `src/people.rs` the logins, and `src/backup.rs` the copies. `src/ledger.rs`
 only reads the format from before Vesdb. It runs on Linux and macOS, not on Windows.

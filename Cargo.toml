@@ -8,10 +8,12 @@ license = "MIT"
 repository = "https://github.com/dhaneshkk/voice_note"
 
 [features]
-default = ["speech", "search"]
+default = ["speech", "live", "search"]
 # The real speech engine. Without it only the demo works, and the build is much
 # faster and needs no C++ compiler.
 speech = ["dep:transcribe-cpp"]
+# Words on the page while someone speaks.
+live = ["dep:flate2", "dep:tinyasr"]
 # Search by meaning, in statements and photos.
 search = [
     "dep:fasttextembed",
@@ -31,6 +33,7 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive", "env"] }
 fasttextembed = { git = "https://github.com/dhaneshkk/fasttextembed", rev = "d86baf9", optional = true }
+flate2 = { version = "1", optional = true }
 getrandom = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"], optional = true }
 libc = "0.2"
@@ -40,6 +43,7 @@ rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+tinyasr = { path = "vendor/tinyasr", optional = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time", "net"] }
 tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"], optional = true }
 topcoat = { version = "=0.12.1", default-features = false, features = ["multipart", "router", "tower", "view"] }

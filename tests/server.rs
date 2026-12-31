@@ -317,6 +317,55 @@ fn the_server_survives_an_engine_that_hangs() {
 }
 
 #[test]
+fn shows_a_preview_and_keeps_nothing() {
+    let s = start(&[], "");
+    let (_, setup) = s.get("/api/setup");
+    assert!(String::from_utf8_lossy(&setup).contains(r#""live":true"#));
+    let second = vec![0; 32_000];
+    let hear = |at: usize, last: bool, pcm: &[u8]| {
+        s.post(&format!("/api/live/ab12?at={at}&last={last}"), pcm)
+    };
+    assert_eq!(
+        hear(0, false, &second),
+        (200, json!({ "text": "At about 14:20" }))
+    );
+    let (status, r) = hear(16_000, true, &second);
+    assert_eq!(
+        (status, &r["text"]),
+        (200, &json!("At about 14:20 I was on"))
+    );
+    assert_eq!(hear(32_000, false, &second).0, 400, "it was over");
+    assert_eq!(hear(0, false, &second[1..]).0, 400, "half a sample");
+    let bad = "/api/live/..%2Fx?at=0&last=false";
+    assert_eq!(s.post(bad, &second).0, 400);
+    let forged = s.call("/api/live/ab12?at=0&last=false", Some(&second), &[]);
+    assert_eq!(forged.0, 403);
+    assert_eq!(s.folders(), 0);
+}
+
+#[test]
+fn a_preview_that_crashes_harms_nothing() {
+    let s = start(&[], "preview");
+    let (status, _) = s.post("/api/live/ab12?at=0&last=false", &[0; 32_000]);
+    assert_eq!(status, 500);
+    let (_, health) = s.get("/healthz");
+    assert!(String::from_utf8_lossy(&health).contains(r#""preview_failures":1"#));
+    let (status, r) = s.transcribe(&s.record(), 0);
+    assert_eq!(status, 200, "{r}");
+    assert_eq!(s.failures(), 0);
+}
+
+#[test]
+fn the_small_model_never_writes_statements() {
+    let out = program()
+        .args(["serve", "--model", "tiny"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Use nano or accurate"));
+}
+
+#[test]
 fn refuses_bad_requests() {
     let s = start(&[], "");
     assert_eq!(
