@@ -103,6 +103,11 @@
         <label for="model">Transcription</label
         ><select id="model"></select>
       </div>
+      <label id="offer" class="tick" hidden
+        ><input type="checkbox" id="wantlive" /><span
+          >Show a preview of the words while recording.</span
+        ></label
+      >
       <p class="soft">
         Say when and where it happened, what you were doing, and what you saw.
         Up to 5 minutes.
@@ -117,6 +122,11 @@
         The microphone only works over HTTPS or on this computer itself. You can
         still use an audio file.
       </p>
+      <div id="live" hidden>
+        <h3>Preview</h3>
+        <p id="livenote" class="soft"></p>
+        <p id="livetext" class="q"></p>
+      </div>
       <div id="ready" hidden>
         <label for="play1">Recording</label><audio id="play1" controls></audio>
         <div class="row">

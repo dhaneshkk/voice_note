@@ -71,6 +71,10 @@ fn load(models: &Path, model: &str, threads: u16) -> Result<Box<dyn Engine>> {
     if model == crate::models::DEMO.id {
         return Ok(Box::new(Demo));
     }
+    #[cfg(feature = "live")]
+    if model == tiny::ID {
+        return Ok(Box::new(tiny::Recordings(tiny::load(models, threads)?)));
+    }
     #[cfg(feature = "speech")]
     {
         Ok(Box::new(speech::Speech::load(models, model, threads)?))
@@ -100,6 +104,81 @@ impl Engine for Demo {
             text: DEMO_TEXT.into(),
             ..Default::default()
         })
+    }
+}
+
+/// TinyASR, for the preview and for programs.
+#[cfg(feature = "live")]
+pub mod tiny {
+    use super::{Engine, Transcript};
+    use crate::audio::{read_wav, user};
+    use crate::models::{LANGUAGE, find};
+    use crate::text;
+    use anyhow::{Context, Result, anyhow};
+    use std::io::Read;
+    use std::path::Path;
+    use tinyasr::{DEFAULT_BEAM, Files, Models, Transcription, Word};
+
+    pub const ID: &str = "tiny";
+
+    pub fn load(folder: &Path, threads: u16) -> Result<Models> {
+        let model = find(ID).context("there is no small model")?;
+        let unpack = |path: &Path| -> Result<Vec<u8>> {
+            let file = std::fs::File::open(path)
+                .with_context(|| format!("can't read {}", path.display()))?;
+            let mut out = Vec::new();
+            flate2::read::GzDecoder::new(file).read_to_end(&mut out)?;
+            Ok(out)
+        };
+        let [asr, vad] = model.paths(folder);
+        let (asr, vad) = (unpack(&asr)?, unpack(&vad)?);
+        let mut models = Models::load(Files {
+            asr: &asr,
+            vad: &vad,
+        })
+        .map_err(|e| anyhow!(e))?;
+        models.set_threads(threads.into());
+        Ok(models)
+    }
+
+    /// Add words to a text.
+    pub fn join(text: &mut String, words: &[Word]) {
+        for w in words {
+            if !w.join && !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(&w.text);
+        }
+    }
+
+    pub struct Recordings(pub Models);
+
+    impl Engine for Recordings {
+        fn transcribe(&mut self, path: &Path) -> Result<Transcript> {
+            let pcm: Vec<f32> = read_wav(&std::fs::read(path)?)?
+                .into_iter()
+                .map(|v| f32::from(v) / 32768.0)
+                .collect();
+            let mut work =
+                Transcription::new(&self.0, LANGUAGE, DEFAULT_BEAM).map_err(|e| anyhow!(e))?;
+            work.push(&pcm);
+            work.finish();
+            let mut out = Transcript::default();
+            for words in work {
+                join(&mut out.text, &words);
+                out.words.extend(words.into_iter().map(|w| text::Word {
+                    start_ms: (w.start * 1000.0) as i64,
+                    end_ms: (w.end * 1000.0) as i64,
+                    text: w.text,
+                }));
+            }
+            if out.text.is_empty() {
+                user(
+                    "No speech was found in the recording. Record again, closer to the microphone.",
+                )?;
+            }
+            Ok(out)
+        }
     }
 }
 

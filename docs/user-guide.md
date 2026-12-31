@@ -100,10 +100,14 @@ A statement also needs a recording of its own (step 2), even if the notes say ev
    slower one should make fewer mistakes.
 3. Press **Start recording**. Ask the speaker to say when and where it happened, what
    they were doing, and what they saw.
+   If the page offers a **preview**, the words appear while they speak. It shows that the box
+   hears them, has mistakes, and is not saved. Turn it off if it distracts the speaker.
 4. Press **Stop recording**, and play a little of it to check that the voice is clear.
 5. Press **Transcribe**, or **Record again** if the sound is bad.
 
 ![A finished recording, ready to transcribe](images/record.png)
+
+![The preview of a recording, above the recording itself](images/preview.png)
 
 For good text:
 
@@ -456,6 +460,17 @@ sudo packaging/install.sh nano accurate search
 ```
 
 The tablets then offer both. It needs about 2.7 GB of memory.
+
+### Add the preview
+
+It shows the words while someone speaks, and needs 35 MB of disk and 0.15 GB of memory. Name it
+together with the models you have:
+
+```sh
+sudo packaging/install.sh nano tiny search
+```
+
+To take it away, delete `tinyasr-en-ru-uk.tzf.gz` in `/var/lib/voice-note/models` and restart.
 
 ### Add search to an older installation
 

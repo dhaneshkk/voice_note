@@ -1,5 +1,6 @@
 #!/bin/sh
-# Checks the real speech engine on real speech. Needs the nano model in ./models.
+# Checks the real speech engine on real speech. Needs the nano and tiny models in
+# ./models.
 # Usage: tests/speech.sh [program]
 set -eu
 cd "$(dirname "$0")/.."
@@ -13,6 +14,10 @@ fail() { echo "FAIL: $1"; cat "$work"/*.txt "$work/log"; exit 1; }
 grep -q "ask not what your country can do for you, ask what you can do for your country" "$work/clear.txt" ||
     fail "clear speech is wrong"
 echo "ok: clear speech"
+
+"$program" benchmark tests/jfk.wav --model tiny --idle-minutes 0 >"$work/tiny.txt" 2>"$work/log"
+grep -qi "what your country can do for you" "$work/tiny.txt" || fail "the small model is wrong"
+echo "ok: the small model"
 
 # 11 s of speech, then 40 s of a loud hum: the model would invent text for it
 python3 - "$work/hum.wav" <<'P'
@@ -39,6 +44,24 @@ send() {
     post --data-binary @tests/jfk.wav "$url/api/drafts/$id/recordings/0" >/dev/null
     post -X POST "$url/api/drafts/$id/recordings/0/text"
 }
+
+# The preview, one second at a time, while nothing else is in memory
+python3 - "$url" >"$work/preview.txt" <<'P'
+import json, sys, urllib.request, wave
+sound = wave.open("tests/jfk.wav").readframes(10**9)
+for at in range(0, len(sound), 32000):
+    last = str(at + 32000 >= len(sound)).lower()
+    request = urllib.request.Request(
+        f"{sys.argv[1]}/api/live/test?at={at // 2}&last={last}",
+        sound[at : at + 32000], {"X-Statement": "1"})
+    print(json.load(urllib.request.urlopen(request))["text"])
+P
+sed '$d' "$work/preview.txt" | grep -qi "ask not" || fail "no words before the end"
+tail -1 "$work/preview.txt" | grep -qi "what you can do for your country" || fail "the preview is wrong"
+code=$(post -o "$work/refused.txt" -w "%{http_code}" -X POST "$url/api/drafts/x/recordings/0/text?choice=tiny")
+[ "$code" = 400 ] || fail "the small model wrote a statement"
+echo "ok: preview"
+
 send >"$work/first.txt"
 send >"$work/killed.txt" &
 request=$!

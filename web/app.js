@@ -107,6 +107,102 @@ async function use(blob) {
     fail(e.message);
   }
 }
+// Words while someone speaks, to see that the box hears them. They are never saved, and if
+// anything fails here the recording goes on. Returns what to do when the recording ends
+let previews = 0;
+function preview(stream) {
+  const key = writer + (++previews).toString(36),
+    say = (t) => ($("livenote").textContent = t);
+  let parts = [],
+    waiting = 0,
+    at = 0,
+    busy = false,
+    ended = false,
+    off = false,
+    ctx;
+  $("livetext").textContent = "";
+  $("live").hidden = false;
+  say("Listening.");
+  const stop = () => {
+    off = true;
+    parts = [];
+    say("The preview stopped. The recording is not affected.");
+    if (ctx && ctx.state !== "closed") ctx.close();
+  };
+  // One piece after the other. If the box is slow, the next one is longer
+  const give = async () => {
+    if (busy || off || (waiting < 9600 && !ended)) return;
+    if (waiting > 16000 * 25) return stop();
+    const pcm = new Int16Array(waiting),
+      last = ended;
+    let p = 0;
+    for (const x of parts) {
+      pcm.set(x, p);
+      p += x.length;
+    }
+    parts = [];
+    waiting = 0;
+    busy = true;
+    try {
+      const r = await api(
+        `/api/live/${key}?at=${at}&last=${last}`,
+        send(pcm, "application/octet-stream"),
+      );
+      // Another recording may have begun
+      if (key !== writer + previews.toString(36)) return;
+      at += pcm.length;
+      if (last) off = true;
+      $("livetext").textContent = r.text;
+      say(
+        "It has mistakes and is not saved." +
+          (last ? " Press Transcribe to make the statement." : ""),
+      );
+    } catch (e) {
+      return stop();
+    } finally {
+      busy = false;
+    }
+    give();
+  };
+  (async () => {
+    try {
+      ctx = new AudioContext();
+      await ctx.audioWorklet.addModule("/live.js");
+      if (ended) return;
+      const node = new AudioWorkletNode(ctx, "listen", {
+        channelCount: 1,
+        channelCountMode: "explicit",
+      });
+      let from = ctx.createMediaStreamSource(stream);
+      // Tones above 8 kHz would turn into others at the rate of the model
+      if (ctx.sampleRate > 16000)
+        for (let i = 0; i < 2; i++) {
+          const low = ctx.createBiquadFilter();
+          low.type = "lowpass";
+          low.frequency.value = 7000;
+          from.connect(low);
+          from = low;
+        }
+      node.port.onmessage = (e) => {
+        if (ended || off) return;
+        parts.push(e.data);
+        waiting += e.data.length;
+        give();
+      };
+      from.connect(node);
+      node.connect(ctx.destination); // silent, but some browsers need it
+    } catch (e) {
+      stop();
+    }
+  })();
+  return () => {
+    if (off) return;
+    ended = true;
+    if (ctx && ctx.state !== "closed") ctx.close();
+    if (at || waiting || busy) give();
+    else stop();
+  };
+}
 // Record until the button is pressed again, or for `limit` seconds
 async function record(button, time, limit, done) {
   if (recorder) {
@@ -127,9 +223,14 @@ async function record(button, time, limit, done) {
     name = button.textContent,
     t0 = Date.now();
   recorder = new MediaRecorder(stream);
+  const ended =
+    button === $("rec") && !$("offer").hidden && $("wantlive").checked
+      ? preview(stream)
+      : () => {};
   recorder.ondataavailable = (e) => parts.push(e.data);
   recorder.onstop = () => {
     clearInterval(timer);
+    ended();
     stream.getTracks().forEach((t) => t.stop());
     button.textContent = name;
     time.hidden = true;
@@ -239,11 +340,12 @@ addEventListener("beforeunload", (e) => {
 });
 $("pick").onclick = () => $("file").click();
 $("file").onchange = () => {
+  $("live").hidden = true;
   if ($("file").files[0]) use($("file").files[0]);
   $("file").value = "";
 };
 $("again").onclick = () => {
-  $("ready").hidden = true;
+  $("ready").hidden = $("live").hidden = true;
   wav = null;
 };
 function showText(r) {
@@ -819,10 +921,21 @@ async function setup() {
         [...$("model").options].some((o) => o.value === v),
       ) || $("model").options[0].value;
     $("spoken").hidden = r.choices.length < 2;
+    $("offer").hidden = !r.live || !canRecord || !window.AudioWorkletNode;
+    let no;
+    try {
+      no = localStorage.getItem("preview") === "no";
+    } catch (e) {}
+    $("wantlive").checked = !no;
   } catch (e) {
     fail(e.message);
   }
 }
+$("wantlive").onchange = () => {
+  try {
+    localStorage.setItem("preview", $("wantlive").checked ? "yes" : "no");
+  } catch (e) {}
+};
 $("model").onchange = () => {
   try {
     localStorage.setItem("model", $("model").value);
